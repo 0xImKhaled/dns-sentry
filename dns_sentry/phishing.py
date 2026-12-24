@@ -7,6 +7,7 @@ property of the name. Each one adds points and a reason that appears in the aler
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass
 
@@ -34,6 +35,32 @@ BRANDS: dict[str, set[str]] = {
     "netflix": {"netflix.com", "netflix.net"},
     "snapchat": {"snapchat.com"},
     "telegram": {"telegram.org", "telegram.me"},
+    "youtube": {"youtube.com", "youtube-nocookie.com"},
+    "twitter": {"twitter.com"},
+    "tiktok": {"tiktok.com", "tiktokcdn.com", "tiktokv.com"},
+    "linkedin": {"linkedin.com"},
+    "discord": {"discord.com", "discord.gg", "discordapp.com", "discordapp.net"},
+    "spotify": {"spotify.com"},
+    "roblox": {"roblox.com"},
+    "steamcommunity": {"steamcommunity.com"},
+    "sharepoint": {"sharepoint.com"},
+    "office365": {"office365.com"},
+    "onedrive": {"onedrive.com"},
+    "dropbox": {"dropbox.com", "dropboxstatic.com", "dropboxusercontent.com"},
+    "docusign": {"docusign.com", "docusign.net"},
+    "ebay": {"ebay.com", "ebayimg.com", "ebaystatic.com"},
+    "aliexpress": {"aliexpress.com"},
+    "airbnb": {"airbnb.com"},
+    "coinbase": {"coinbase.com"},
+    "binance": {"binance.com", "binance.us"},
+    "metamask": {"metamask.io"},
+    "wellsfargo": {"wellsfargo.com"},
+    "bankofamerica": {"bankofamerica.com"},
+    "mastercard": {"mastercard.com"},
+    "aramex": {"aramex.com"},
+    "fedex": {"fedex.com"},
+    "dhl": {"dhl.com", "dhl.de"},
+    "usps": {"usps.com"},
 }
 
 # Suffixes only a vetted organisation can register under.
@@ -44,6 +71,14 @@ INFRASTRUCTURE = {
     "akadns.net", "akamai.net", "akamaiedge.net", "akamaized.net", "azureedge.net",
     "cloudflare.net", "cloudfront.net", "edgekey.net", "edgesuite.net", "fastly.net",
     "trafficmanager.net",
+}
+
+# Anyone can publish under these for free, so the name to judge is the customer's.
+FREE_HOSTING = {
+    "azurewebsites.net", "blogspot.com", "firebaseapp.com", "github.io", "gitlab.io",
+    "herokuapp.com", "netlify.app", "onrender.com", "pages.dev", "r2.dev", "surge.sh",
+    "vercel.app", "web.app", "webflow.io", "weebly.com", "wixsite.com", "wixstudio.com",
+    "workers.dev",
 }
 
 SECOND_LEVEL = {"ac", "co", "com", "edu", "gov", "mil", "net", "org", "sch"}
@@ -74,6 +109,8 @@ def registrable(domain: str) -> str:
     """Approximate the registrable domain without shipping the Public Suffix List."""
     labels = domain.split(".")
     size = 3 if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in SECOND_LEVEL else 2
+    if ".".join(labels[-2:]) in FREE_HOSTING:
+        size = 3
     return ".".join(labels[-size:])
 
 
@@ -128,7 +165,9 @@ class PhishingDetector:
                 found = 25, f"uses the name '{brand}' on an unlisted domain"
             elif brand in label.split("-") or (len(brand) >= 6 and brand in label):
                 found = 45, f"contains the brand '{brand}'"
-            elif shape in plain.split("-") or (len(brand) >= 6 and shape in plain):
+            elif shape in plain.split("-") or (
+                len(brand) >= 6 and shape in plain and re.search(r"[^a-z-]", label)
+            ):
                 found = 75, f"look-alike characters imitating '{brand}'"
             elif len(brand) >= 6 and any(
                 abs(len(token) - len(brand)) <= 1 and edit_distance(token, shape) == 1
@@ -162,6 +201,8 @@ class PhishingDetector:
         words = set(label.split("-")) | set(subdomain.replace(".", "-").split("-"))
         if lures := sorted(words & LURES):
             signals.append((15, f"lure words: {', '.join(lures)}"))
+        if base.partition(".")[2] in FREE_HOSTING:
+            signals.append((20, "free hosting platform"))
         if (tld := base.rpartition(".")[2]) in SUSPICIOUS_TLDS:
             signals.append((25, f"high-abuse TLD .{tld}"))
         if label.count("-") >= 3:

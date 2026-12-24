@@ -18,7 +18,7 @@ alerts_per_hour = 20
 
 [lists]
 ads = ["https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"]
-phishing = ["https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.medium.txt"]
+phishing = ["https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium-onlydomains.txt"]
 
 # Extra brands to protect, each with the domains it really uses.
 [brands]
