@@ -1,0 +1,25 @@
+# Address of this machine on your home network. install.sh fills it in.
+listen = "192.168.1.10"
+port = 53
+
+# Tried in order. Quad9 also filters known malware domains.
+upstreams = ["9.9.9.9", "1.1.1.1"]
+
+# Heuristic score (0-100) that triggers an alert, and the one that blocks.
+alert_score = 50
+block_score = 70
+
+# Privacy: normal browsing is only logged if you set this to true.
+log_allowed = false
+retention_days = 7
+
+alert_cooldown_hours = 6
+alerts_per_hour = 20
+
+[lists]
+ads = ["https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"]
+phishing = ["https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.medium.txt"]
+
+# Extra brands to protect, each with the domains it really uses.
+[brands]
+# mybank = ["mybank.com.sa"]
