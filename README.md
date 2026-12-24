@@ -1,70 +1,67 @@
 # dns-sentry
 
-A small DNS filter for a home network. It runs on an old laptop or a Raspberry Pi, blocks ads and
-known phishing for **every device at once** — no app to install on each phone — scores domains that
-are *not* on any list yet, and sends phishing alerts to Telegram.
+I wanted ad-blocking and basic phishing protection for every device at home without installing
+anything on each phone, and without paying for a box. So I wrote a small DNS filter that runs on an
+old laptop: it blocks ads and known-bad domains for the whole network, scores domains that aren't on
+any list yet, and pings me on Telegram when it sees phishing.
 
-Written in Python with one dependency ([`dnslib`](https://pypi.org/project/dnslib/)). Everything
-else — the resolver, the heuristics, the Telegram bot — is the standard library.
+It's Python with a single dependency ([`dnslib`](https://pypi.org/project/dnslib/)). The resolver,
+the scoring, and the Telegram bot are all standard library.
 
 ![Ads blocked, before and after](docs/before-after.png)
 
-*The same Speedtest page, same browser. Left: DNS pointed at the ISP router. Right: DNS pointed at
-dns-sentry. (Public IP redacted.)*
-
----
+*Same Speedtest page, same browser. Left: DNS set to the ISP router. Right: DNS set to dns-sentry.
+(My public IP is blacked out.)*
 
 ## Contents
 
 - [What it does](#what-it-does)
 - [How it works](#how-it-works)
-- [How a suspicious domain is scored](#how-a-suspicious-domain-is-scored)
-- [Measured results](#measured-results)
+- [Scoring unknown domains](#scoring-unknown-domains)
+- [Results](#results)
 - [Install](#install)
-- [Point a device or router at it](#point-a-device-or-router-at-it)
-- [Telegram commands](#telegram-commands)
-- [It really catches things](#it-really-catches-things)
-- [Deployed in the real world](#deployed-in-the-real-world)
-- [Security design](#security-design)
-- [Limitations (read these)](#limitations-read-these)
+- [Pointing devices at it](#pointing-devices-at-it)
+- [Telegram](#telegram)
+- [Running on real hardware](#running-on-real-hardware)
+- [Security notes](#security-notes)
+- [Limitations](#limitations)
 - [Development](#development)
 
 ## What it does
 
-- **Protects the whole network** from one box, over both UDP and TCP. No client software.
-- **Explains every decision.** A blocked domain comes with a score and the reasons, not just
-  "blocked" — e.g. `look-alike characters imitating 'paypal'; lure words: login; high-abuse TLD`.
-- **Knows local brands.** Absher, Nafath, Tawakkalna, Al Rajhi, STC Pay and the global names, so
-  `absher-update.top` is caught, not just `paypa1.com`.
-- **Catches CNAME cloaking** — trackers that hide behind a first-party name are checked on the reply.
-- **Quiet by design.** Only phishing raises a Telegram alert, once per device + domain every 6 hours.
-- **Private by default.** Normal browsing is never logged. Only blocked events are kept, for 7 days.
-- **Remote control** from Telegram, locked to a single chat ID.
-- **Safe to run unattended** — systemd sandbox, unprivileged user, lists that fail to download are
-  ignored instead of wiping your protection.
+- Filters the whole network from one box, over UDP and TCP. Nothing to install per-device.
+- Tells you *why* something was blocked — a score and the reasons, not just a yes/no.
+- Ships with the brands people here actually get phished for (Absher, Nafath, Tawakkalna, Al Rajhi,
+  STC Pay) next to the global ones, so `absher-update.top` gets caught too.
+- Unmasks CNAME cloaking — trackers hiding behind a first-party name are checked on the reply.
+- Only alerts on phishing, and only once per device+domain every 6 hours, so it isn't noisy.
+- Doesn't log your browsing. It keeps blocked events for 7 days and nothing else.
+- Control it from Telegram, locked to one chat ID.
+- Built to be left alone: systemd sandbox, unprivileged user, and a blocklist that fails to download
+  is ignored instead of leaving you unprotected.
 
 ## How it works
 
 ```text
- phone / TV / PC            dns-sentry  (old laptop)              the internet
+ phone / TV / PC            dns-sentry  (old laptop)              upstream
        │                          │
        │   "where is ads.com?"    │
-       ├─────────────────────────►│  1. your allow list?      ──► always answer
-       │                          │  2. on a blocklist?       ──► return 0.0.0.0  (blocked)
-       │                          │  3. phishing score ≥ 70?  ──► return 0.0.0.0  + Telegram alert
-       │                          │  4. otherwise ask upstream ──────────────────► 9.9.9.9 / 1.1.1.1
-       │                          │  5. CNAME in the reply on a blocklist? ──► block
+       ├─────────────────────────►│  1. in your allow list?   ──► answer it
+       │                          │  2. on a blocklist?       ──► 0.0.0.0  (blocked)
+       │                          │  3. phishing score ≥ 70?  ──► 0.0.0.0  + Telegram alert
+       │                          │  4. else forward          ──────────────► 9.9.9.9 / 1.1.1.1
+       │                          │  5. CNAME points at junk? ──► 0.0.0.0  (blocked)
        │◄─────────────────────────┤
-       │      the answer          │   (answers are cached; your own rules always win)
+       │        the answer        │   answers are cached; your own rules always win
 ```
 
-Every answer is one of three outcomes: **allow**, **alert** (answered, but you get a heads-up), or
-**block** (returns `0.0.0.0` / `::`). Your own `/allow` rules are checked first and always win.
+Every query ends in one of three states: **allow**, **alert** (answered, but you hear about it), or
+**block** (`0.0.0.0` / `::`). Allow rules are checked first and override everything.
 
-## How a suspicious domain is scored
+## Scoring unknown domains
 
-For a domain that is on no list, dns-sentry scores the **name itself** — that is all DNS can see.
-Each signal adds points and a human-readable reason.
+A domain on no list still gets scored on the one thing DNS can see — the name. Each signal adds
+points and a plain-language reason.
 
 ```console
 $ dns-sentry check paypa1-login.xyz
@@ -83,32 +80,31 @@ score 100/100: look-alike characters imitating 'paypal'; lure words: login; high
 | Free hosting platform | 20 | `paypal-login.pages.dev` |
 | Lure words | 15 | `login`, `verify`, `secure` |
 
-At **50** points you get an alert; at **70** the domain is blocked. Both limits live in the config.
+Alert at 50, block at 70. Both thresholds are in the config.
 
-Related MITRE ATT&CK techniques: [T1566.002](https://attack.mitre.org/techniques/T1566/002/)
-(spearphishing link), [T1583.001](https://attack.mitre.org/techniques/T1583/001/) (acquired
-domains), [T1568.002](https://attack.mitre.org/techniques/T1568/002/) (domain generation algorithms).
+Maps to MITRE ATT&CK [T1566.002](https://attack.mitre.org/techniques/T1566/002/) (spearphishing
+link), [T1583.001](https://attack.mitre.org/techniques/T1583/001/) (acquired domains), and
+[T1568.002](https://attack.mitre.org/techniques/T1568/002/) (DGA).
 
-## Measured results
+## Results
 
-Reproduce any time with `python tools/evaluate.py` (needs internet). Run on 24 December 2026:
+`python tools/evaluate.py` reproduces this against live feeds. Last run, 24 Dec 2026:
 
 | Test | Result |
 | --- | --- |
-| Popular domains flagged by mistake (false positives) | **7 of 10,000** (0.07%) |
+| Popular domains flagged by mistake | 7 of 10,000 (0.07%) |
 | Live OpenPhish hosts caught by the blocklist alone | 35 of 262 (13%) |
-| Caught by the blocklist **and** heuristics together | **65 of 262** (25%) |
+| Caught by the blocklist + heuristics together | 65 of 262 (25%) |
 
-The heuristics nearly double what the blocklist alone catches. But most phishing still gets through,
-and the README says so on purpose: most of it now sits on free hosting (`*.pages.dev`,
-`*.vercel.app`) under random names that reveal nothing. **This is one layer, not a silver bullet.**
-The brand and hosting rules were tuned on part of this feed, so expect somewhat lower numbers on a
-fresh one.
+The heuristics roughly double what the list alone catches. I'm not going to oversell it: a quarter
+is not "protection", and most of what slips past now lives on free hosting (`*.pages.dev`,
+`*.vercel.app`) under random names that give nothing away. This is one layer. I tuned the brand and
+hosting rules on part of this feed, so a fresh feed will score a bit lower.
 
 ## Install
 
-**You need:** a spare machine on Ubuntu 24.04+ (an old laptop is perfect), and — if you want alerts
-— a Telegram bot token from [@BotFather](https://t.me/BotFather) plus your numeric chat ID from
+You need a spare machine on Ubuntu 24.04+ (an old laptop is ideal), and — for alerts — a bot token
+from [@BotFather](https://t.me/BotFather) and your numeric chat ID from
 [@userinfobot](https://t.me/userinfobot).
 
 ```bash
@@ -116,134 +112,117 @@ git clone https://github.com/0xImKhaled/dns-sentry && cd dns-sentry
 sudo ./install.sh
 ```
 
-The installer creates an unprivileged `dns-sentry` user, installs into a venv under `/opt`, writes a
-config to `/etc/dns-sentry/`, asks for your bot token and chat ID (kept in a root-only file), and
-starts the systemd service. When it finishes it prints the address it is listening on.
+The installer makes an unprivileged `dns-sentry` user, installs into a venv under `/opt`, drops a
+config in `/etc/dns-sentry/`, asks for the bot token and chat ID (stored in a root-only file), and
+starts the service. It prints the address it listens on when it's done.
 
-**Check the Telegram link:**
+Confirm the bot can reach you:
 
 ```bash
 set -a; . /etc/dns-sentry/secrets.env; set +a
-/opt/dns-sentry/bin/dns-sentry -c /etc/dns-sentry/config.toml test-telegram   # should print: sent
+/opt/dns-sentry/bin/dns-sentry -c /etc/dns-sentry/config.toml test-telegram   # prints: sent
 ```
 
-If `ufw` is on, allow DNS from your LAN only (never the whole internet):
+If `ufw` is on, open DNS to the LAN only — never the whole internet:
 
 ```bash
 sudo ufw allow from 192.168.100.0/24 to any port 53
 ```
 
-To keep a laptop awake with the lid shut: set `HandleLidSwitch=ignore` in
+Laptop lid stays shut without sleeping: set `HandleLidSwitch=ignore` in
 `/etc/systemd/logind.conf.d/lid.conf` and reboot.
 
-## Point a device or router at it
+## Pointing devices at it
 
-**Always test on one device first.** Set that device's DNS to the dns-sentry box's IP, then:
+Test one device before you touch the router. Set its DNS to the box's IP, then:
 
 ```bash
-nslookup doubleclick.net <dns-sentry-ip>     # → 0.0.0.0   (ad domain, blocked)
+nslookup doubleclick.net <dns-sentry-ip>     # → 0.0.0.0   (blocked)
 nslookup github.com      <dns-sentry-ip>     # → a real address
 ```
 
-Happy with it? Set the dns-sentry IP as the **DNS server** in your router's DHCP settings, so every
-device uses it automatically. Two gotchas that will silently bypass the filter — both real, both hit
-during this project's own deployment:
+Once you're happy, set the box's IP as the DNS server in the router's DHCP settings so every device
+picks it up. Two things that will quietly bypass the filter — I hit both on my own router:
 
-- **Leave the secondary DNS blank.** A secondary like `8.8.8.8` lets ads slip through it.
-- **Turn off IPv6 DNS** on the router (RA / DHCPv6), or clients keep getting the router's own IPv6
-  DNS alongside dns-sentry and bypass it. See the deployment notes below.
+- **Leave the secondary DNS empty.** Anything like `8.8.8.8` there just leaks around the filter.
+- **Kill IPv6 DNS on the router** (RA / DHCPv6), or clients keep the router's IPv6 resolver
+  alongside dns-sentry and resolve ads through it. More on this below.
 
-**To undo everything:** set the router's DNS back to automatic (and re-enable IPv6 if you turned it
-off), then `sudo systemctl disable --now dns-sentry`.
+To undo it all: set the router DNS back to automatic (re-enable IPv6 if you disabled it), then
+`sudo systemctl disable --now dns-sentry`.
 
-> ⚠️ Once the whole network points here, the box becomes a single point of failure: if it is off,
-> the network has no DNS until you revert the router setting. Keep it powered and somewhere cool.
+Note: once the router points here, this box is a single point of failure. If it's off, the network
+has no DNS until you revert the router. Keep it powered and cool.
 
-## Telegram commands
+## Telegram
 
-| Command | What it does |
+![Phishing alert in Telegram](docs/telegram-alert.png)
+
+| Command | Does |
 | --- | --- |
 | `/stats` | today's totals and the top blocked domains |
 | `/recent` | the last 10 blocked / alerted events |
 | `/check <domain>` | explain what the filter would do with a domain |
 | `/allow <domain>` | always allow it (fixes a false positive) |
 | `/block <domain>` | always block it |
-| `/remove <domain>` | drop your own rule for it |
+| `/remove <domain>` | drop your own rule |
 | `/pause <minutes>` | stop filtering for a while (default 10) |
-| `/resume` | start filtering again |
+| `/resume` | start again |
 
-## It really catches things
+`/stats` and `/recent` from the live box — a game's ad SDKs (AppLovin, Pangle, Mintegral) phoning
+home, all blocked:
 
-A live `/recent` from the deployed box — a game's ad SDKs calling home, all blocked:
+<p align="center">
+  <img src="docs/telegram-stats.png" width="47%" alt="/stats output">
+  <img src="docs/telegram-recent.png" width="47%" alt="/recent output">
+</p>
 
-```text
-block  metrics[.]icloud[.]com            (ads)   192.168.100.4
-block  sts[.]applovin[.]com              (ads)   192.168.100.4
-block  ms[.]applovin[.]com               (ads)   192.168.100.4
-block  prod-mediate-events[.]applovin[.]com (ads) 192.168.100.4
-block  observe-tcp[.]mtgglobals[.]com    (ads)   192.168.100.4
-block  api16-access-wf-sg[.]pangle[.]io  (ads)   192.168.100.4
-```
+## Running on real hardware
 
-A phishing alert as it lands in Telegram:
+This isn't just a container test. It runs 24/7 on a 2016 HP Pavilion x360 (Core i5-6200U) on Ubuntu
+Server 24.04, filtering the whole house behind an STC Huawei fibre router. Three real problems came
+up on the way, the kind any home or small-office rollout runs into:
 
-```text
-🛑 Blocked
-Domain: paypa1-login[.]xyz
-Device: 192.168.100.4
-Why: score 100/100: look-alike characters imitating 'paypal'; lure words: login; high-abuse TLD .xyz
-Wrong? /allow paypa1-login[.]xyz
-```
+**1. Realtek RTL8723BE Wi-Fi flooding the kernel log.** On this Skylake chipset the card throws a
+non-stop `PCIe Bus Error (AER)` storm that fills the disk and hangs boot. Fixed with
+`pci=noaer pcie_aspm=off` on the kernel line, plus `options rtl8723be ips=0 fwlps=0` so the card's
+own power-saving stops dropping the link. After that: 30/30 pings to the gateway, 0% loss, ~2 ms.
 
-## Deployed in the real world
+**2. The router wouldn't hand out a custom DNS over DHCP** — the field was greyed out behind a "DNS
+proxy" mode, which is common on carrier-locked routers. Fixed with the full admin account: set the
+primary DNS in the DHCP server to the box, secondary left blank.
 
-Not just tested in a container — running 24/7 on a **2016 HP Pavilion x360 (Core i5-6200U)** with
-Ubuntu Server 24.04, filtering a whole household behind an STC Huawei fibre router. The install
-surfaced three real problems worth writing down, because they are the kind a home or small-office
-rollout actually hits:
+**3. IPv6 was leaking DNS.** Even with IPv4 DNS pointed at the filter, clients still got the router's
+link-local IPv6 (`fe80::1`) as a resolver over Router Advertisement / DHCPv6 and resolved ads through
+it. I could see it on the client — both `192.168.100.196` and `fe80::1` listed. Fixed by turning off
+RA + DHCPv6 DNS on the router. Ad-blocking only went network-wide after that.
 
-1. **Realtek RTL8723BE Wi-Fi flooding the kernel log.** On this Skylake chipset the card triggers a
-   non-stop `PCIe Bus Error (AER)` storm that fills the disk and hangs boot. Fixed with
-   `pci=noaer pcie_aspm=off` on the kernel command line, plus `options rtl8723be ips=0 fwlps=0` to
-   stop the card's own power-saving from dropping the link. After that: 30/30 pings to the gateway,
-   0% loss, ~2 ms.
-2. **The ISP router wouldn't let DHCP hand out a custom DNS** — the field was greyed out behind a
-   "DNS proxy" mode, common on carrier-locked routers. Solved with the full admin account, by
-   setting the primary DNS in the DHCP server to the dns-sentry box and leaving the secondary blank.
-3. **IPv6 was leaking DNS.** Even with IPv4 DNS pointed at the filter, clients still received the
-   router's link-local IPv6 address (`fe80::1`) as a resolver via Router Advertisement / DHCPv6, and
-   quietly resolved ads through it. Confirmed on the client (`192.168.100.196` **and** `fe80::1`
-   listed), fixed by disabling RA + DHCPv6 DNS on the router. Ad-blocking only became network-wide
-   after this.
+The lesson, and the thing I'd say in an interview: know the ways traffic routes around your control
+— secondary DNS, encrypted DNS, IPv6, VPNs — not just the path you tested.
 
-The takeaway, and a good interview answer: **know the limits of your own tool and the ways traffic
-routes around it** (secondary DNS, encrypted DNS, IPv6, VPNs) — not just the happy path.
-
-## Security design
+## Security notes
 
 - **Never an open resolver.** It answers private (RFC 1918 / ULA / link-local) clients only.
-- **Spoofing-resistant upstream.** Each forwarded query uses a fresh random ID and source port, and
-  replies must match the question (name, type, class) or they're dropped.
-- **Least privilege.** Runs as an unprivileged user in a systemd sandbox (`ProtectSystem=strict`,
-  `NoNewPrivileges`, `MemoryDenyWriteExecute`, a `@system-service` syscall filter) with exactly one
-  capability: `CAP_NET_BIND_SERVICE` to bind port 53.
-- **Secrets stay out of config.** The bot token lives in a root-only `secrets.env`; the program
-  refuses to read it from the world-readable config file.
-- **Fail safe, not open.** A blocklist that fails to download, or suddenly shrinks by half, is
-  rejected and the previous copy is kept — a bad update can't silently disable your protection.
+- **Spoofing-resistant upstream.** Each forwarded query uses a random ID and source port, and a
+  reply is dropped unless its question matches (name, type, class).
+- **Least privilege.** Unprivileged user in a systemd sandbox (`ProtectSystem=strict`,
+  `NoNewPrivileges`, `MemoryDenyWriteExecute`, a `@system-service` syscall filter), with one
+  capability — `CAP_NET_BIND_SERVICE` for port 53.
+- **Token isn't in config.** It lives in a root-only `secrets.env`; the program refuses to read it
+  from the world-readable config.
+- **Fail safe.** A list that won't download, or suddenly halves in size, is rejected and the old copy
+  stays — a bad update can't silently turn off your protection.
 
-## Limitations (read these)
+## Limitations
 
-- DNS sees **names, not pages**. It can't strip ads served from the same domain as the content
-  (YouTube, most in-app ads) — though it *does* block the separate ad/tracking domains those apps
-  call, which is most of the traffic.
-- A device using **its own encrypted DNS (DoH/DoT) or a VPN** bypasses the filter. Firefox and
-  iCloud Private Relay are nudged off via their official canary domains, but a determined app can
-  still go around it.
-- **Heuristics make mistakes.** A real site will occasionally be flagged — that's what `/allow` is
-  for, and why the default is "alert, don't block" between 50 and 70.
-- **Single point of failure** once the router points here (see the warning above).
-- Upstream queries are **plain DNS** today. DNS-over-TLS is the next planned feature.
+- DNS sees names, not pages. It can't strip ads served from the content's own domain (YouTube, most
+  in-app ads). It *does* block the separate ad/tracking domains those apps call, which is most of it.
+- A device using its own DoH/DoT or a VPN goes around the filter. Firefox and iCloud Private Relay
+  are nudged off via their canary domains, but a determined app can still bypass.
+- Heuristics are wrong sometimes. That's what `/allow` is for, and why 50–70 alerts instead of
+  blocking.
+- Single point of failure once the router points here.
+- Upstream is plain DNS for now. DNS-over-TLS is next.
 
 ## Development
 
@@ -252,10 +231,9 @@ pip install -e '.[dev]'
 pytest && ruff check .
 ```
 
-The suite is 49 tests. The end-to-end tests spin up the real server with a **fake upstream resolver
-and a fake Telegram API** over real sockets, so they need no internet and no secrets. CI runs them
-on Python 3.11 and 3.13, plus `ruff` and `shellcheck` on the installer. The installer itself was
-also exercised end-to-end on Ubuntu 24.04.
+49 tests. The end-to-end ones stand up the real server with a fake upstream resolver and a fake
+Telegram API over real sockets, so they need no internet and no secrets. CI runs them on Python 3.11
+and 3.13 with `ruff` and `shellcheck`. The installer was also run end-to-end on Ubuntu 24.04.
 
 ## License
 
