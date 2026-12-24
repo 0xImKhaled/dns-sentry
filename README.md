@@ -10,8 +10,7 @@ the scoring, and the Telegram bot are all standard library.
 
 ![Ads blocked, before and after](docs/before-after.png)
 
-*Same Speedtest page, same browser. Left: DNS set to the ISP router. Right: DNS set to dns-sentry.
-(My public IP is blacked out.)*
+*Same page, same browser — only the DNS server changed. (Public IP blacked out.)*
 
 ## Contents
 
