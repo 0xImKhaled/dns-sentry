@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dns-sentry"
+version = "0.1.0"
+description = "Home DNS filter that blocks ads, flags phishing, and alerts on Telegram"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["dnslib>=0.9.24"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+dns-sentry = "dns_sentry.__main__:main"
+
+[tool.setuptools]
+packages = ["dns_sentry"]
+
+[tool.ruff]
+line-length = 100
+lint.select = ["E", "F", "I", "B", "UP", "S"]
+lint.ignore = ["S104", "S110", "S310"]
+lint.per-file-ignores = { "tests/*" = ["S"] }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
