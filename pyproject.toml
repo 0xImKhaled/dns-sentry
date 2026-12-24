@@ -23,7 +23,7 @@ packages = ["dns_sentry"]
 line-length = 100
 lint.select = ["E", "F", "I", "B", "UP", "S"]
 lint.ignore = ["S104", "S110", "S310"]
-lint.per-file-ignores = { "tests/*" = ["S"] }
+lint.per-file-ignores = { "tests/*" = ["S"], "tools/*" = ["E402"] }
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

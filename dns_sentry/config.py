@@ -11,7 +11,7 @@ from pathlib import Path
 DEFAULT_LISTS = {
     "ads": ["https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"],
     "phishing": [
-        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.medium.txt"
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium-onlydomains.txt"
     ],
 }
 

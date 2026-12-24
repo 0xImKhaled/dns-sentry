@@ -34,6 +34,7 @@ def test_normalize_rejects_non_domains(bad):
 def test_registrable():
     assert registrable("www.bank.com.sa") == "bank.com.sa"
     assert registrable("a.b.example.com") == "example.com"
+    assert registrable("x.shop.pages.dev") == "shop.pages.dev"
 
 
 @pytest.mark.parametrize(("a", "b", "n"), [("paypal", "paypla", 1), ("abc", "abc", 0),
@@ -45,7 +46,8 @@ def test_edit_distance(a, b, n):
 @pytest.mark.parametrize("domain", [
     "www.paypal.com", "absher.sa", "www.absher.sa", "my.gov.sa", "accounts.google.com",
     "www.apple.com.edgekey.net", "github.com", "pineapple.com", "amazon.fr", "wikipedia.org",
-    "login.microsoftonline.com", "d111111abcdef8.cloudfront.net",
+    "login.microsoftonline.com", "0ximkhaled.github.io", "spilcloud.com",
+    "d111111abcdef8.cloudfront.net",
 ])
 def test_legitimate_domains_pass(policy, domain):
     assert policy.decide(domain).action == "allow"
@@ -54,7 +56,7 @@ def test_legitimate_domains_pass(policy, domain):
 @pytest.mark.parametrize("domain", [
     "paypa1-login.xyz", "absher-update.top", "www.paypal.com.account-check.net",
     normalize("аpple.com"),  # Cyrillic a
-    "nafath-verify.click", "g00gle.com",
+    "nafath-verify.click", "g00gle.com", "paypal-login.pages.dev",
 ])
 def test_phishing_domains_are_blocked(policy, domain):
     decision = policy.decide(domain)
