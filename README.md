@@ -1,16 +1,25 @@
 # dns-sentry
 
-I wanted ad-blocking and basic phishing protection for every device at home without installing
-anything on each phone, and without paying for a box. So I wrote a small DNS filter that runs on an
-old laptop: it blocks ads and known-bad domains for the whole network, scores domains that aren't on
-any list yet, and pings me on Telegram when it sees phishing.
+> **One old laptop. Every device. Zero ads.**
+> Network-wide ad + phishing blocking you host yourself — about 1,000 lines of Python.
 
-It's Python with a single dependency ([`dnslib`](https://pypi.org/project/dnslib/)). The resolver,
-the scoring, and the Telegram bot are all standard library.
+[![CI](https://github.com/0xImKhaled/dns-sentry/actions/workflows/ci.yml/badge.svg)](https://github.com/0xImKhaled/dns-sentry/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![Tests](https://img.shields.io/badge/tests-52%20passing-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
+I didn't want to install an ad-blocker on every phone, TV and console at home — and I didn't want to
+hand my DNS over to some company either. So I built my own. dns-sentry runs on a laptop that was
+collecting dust, blocks ads and phishing for the **whole network at once**, scores domains no
+blocklist has seen yet, and pings me on Telegram when something smells like phishing. It even cuts
+the ad and tracking calls that games and apps fire off in the background.
+
+One dependency ([`dnslib`](https://pypi.org/project/dnslib/)). The resolver, the scoring and the bot
+are all standard library.
 
 ![Ads blocked, before and after](docs/before-after.png)
 
-*Same page, same browser — only the DNS server changed. (Public IP blacked out.)*
+*Same Speedtest page, same browser — the only thing that changed is the DNS server. (Public IP hidden.)*
 
 ## Contents
 
@@ -24,6 +33,7 @@ the scoring, and the Telegram bot are all standard library.
 - [Running on real hardware](#running-on-real-hardware)
 - [Security notes](#security-notes)
 - [Limitations](#limitations)
+- [What this project shows](#what-this-project-shows)
 - [Development](#development)
 
 ## What it does
@@ -223,6 +233,21 @@ The lesson, and the thing I'd say in an interview: know the ways traffic routes 
 - Single point of failure once the router points here.
 - Upstream is plain DNS for now. DNS-over-TLS is next.
 
+## What this project shows
+
+If you're reviewing this to see how I work, the short version:
+
+- **Async network service** — a non-blocking UDP/TCP DNS resolver with caching, upstream failover
+  and anti-spoofing, built on `asyncio`.
+- **Detection engineering** — explainable phishing heuristics (look-alikes, confusables, entropy,
+  brand distance) mapped to MITRE ATT&CK, measured against live feeds instead of guessed at.
+- **Linux hardening** — a locked-down systemd service: unprivileged user, strict sandbox, least
+  capability, secrets kept out of config.
+- **Real deployment** — shipped onto actual old hardware and debugged for real: kernel-level Wi-Fi
+  bug, carrier-router DNS lock, IPv6 DNS leak.
+- **Testing & CI** — 52 tests including end-to-end runs against a fake resolver and a fake Telegram
+  API, green on Python 3.11 and 3.13.
+
 ## Development
 
 ```bash
@@ -230,9 +255,9 @@ pip install -e '.[dev]'
 pytest && ruff check .
 ```
 
-49 tests. The end-to-end ones stand up the real server with a fake upstream resolver and a fake
-Telegram API over real sockets, so they need no internet and no secrets. CI runs them on Python 3.11
-and 3.13 with `ruff` and `shellcheck`. The installer was also run end-to-end on Ubuntu 24.04.
+The end-to-end tests stand up the real server with a fake upstream resolver and a fake Telegram API
+over real sockets, so they need no internet and no secrets. CI runs them on Python 3.11 and 3.13
+with `ruff` and `shellcheck`. The installer was also run end-to-end on Ubuntu 24.04.
 
 ## License
 
