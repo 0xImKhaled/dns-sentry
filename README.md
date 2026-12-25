@@ -259,6 +259,13 @@ The end-to-end tests stand up the real server with a fake upstream resolver and 
 over real sockets, so they need no internet and no secrets. CI runs them on Python 3.11 and 3.13
 with `ruff` and `shellcheck`. The installer was also run end-to-end on Ubuntu 24.04.
 
+## Contact
+
+Khaled Alqahtani — [khaledoffalqahtani@gmail.com](mailto:khaledoffalqahtani@gmail.com) ·
+[github.com/0xImKhaled](https://github.com/0xImKhaled)
+
+Happy to walk through the design, or help set it up on your own network.
+
 ## License
 
 MIT © Khaled Alqahtani
